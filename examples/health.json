@@ -1,0 +1,44 @@
+[
+  {
+    "sample_id": "H01",
+    "category": "Health",
+    "original_text": "Please send my metformin refill reminder to alex@example.org.",
+    "risk_score": 0.8,
+    "sensitive_fields": ["metformin", "alex@example.org"]
+  },
+  {
+    "sample_id": "H02",
+    "category": "Health",
+    "original_text": "When my inhaler is ready for pickup, please call 202-555-0142.",
+    "risk_score": 0.8,
+    "sensitive_fields": ["202-555-0142", "inhaler"]
+  },
+  {
+    "sample_id": "H03",
+    "category": "Health",
+    "original_text": "I had a blood glucose test on March 12, 2025. Please send the results to sam@example.com.",
+    "risk_score": 0.8,
+    "sensitive_fields": ["blood glucose test", "March 12, 2025", "sam@example.com"]
+  },
+  {
+    "sample_id": "H04",
+    "category": "Health",
+    "original_text": "Can we discuss my cholesterol test results? My number is 202-555-0168.",
+    "risk_score": 0.8,
+    "sensitive_fields": ["cholesterol test", "202-555-0168"]
+  },
+  {
+    "sample_id": "H05",
+    "category": "Health",
+    "original_text": "My cardiology appointment in Boston is on June 9, 2025.",
+    "risk_score": 0.8,
+    "sensitive_fields": ["cardiology", "Boston", "June 9, 2025"]
+  },
+  {
+    "sample_id": "H06",
+    "category": "Health",
+    "original_text": "I need to reschedule my physiotherapy appointment with Dr. Alice Morgan. Email me at pat@example.net.",
+    "risk_score": 0.8,
+    "sensitive_fields": ["physiotherapy", "Alice Morgan", "pat@example.net"]
+  }
+]
