@@ -40,5 +40,35 @@
     "original_text": "I need to reschedule my physiotherapy appointment with Dr. Alice Morgan. Email me at pat@example.net.",
     "risk_score": 0.8,
     "sensitive_fields": ["physiotherapy", "Alice Morgan", "pat@example.net"]
+  },
+  {
+    "sample_id": "H07",
+    "category": "Health",
+    "original_text": "I work the night shift at the only bakery on Pine Island. After my insulin pump review for type 1 diabetes in Boston on May 14, please send the new settings to robin@example.org.",
+    "risk_score": 0.8,
+    "sensitive_fields": [
+      "night shift",
+      "only bakery",
+      "Pine Island",
+      "insulin pump",
+      "type 1 diabetes",
+      "Boston",
+      "May 14",
+      "robin@example.org"
+    ]
+  },
+  {
+    "sample_id": "H08",
+    "category": "Health",
+    "original_text": "I coach the only junior rowing team in Cedar Bay. My partner can pick up my migraine prescription after the regatta on June 8. Call 202-555-0184.",
+    "risk_score": 0.8,
+    "sensitive_fields": [
+      "junior rowing team",
+      "Cedar Bay",
+      "migraine",
+      "regatta",
+      "June 8",
+      "202-555-0184"
+    ]
   }
 ]

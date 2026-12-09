@@ -29,9 +29,11 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..rag import llm_io
+
+Chat = Callable[[str, str], str]
 
 # ---------------------------------------------------------------------------
 # Entity detection patterns (reused from extension bg.js patterns)
@@ -400,7 +402,9 @@ Levels (hierarchical — progressively strip detail):
 Return STRICT JSON: {"anonymized": "the anonymized text"}"""
 
 
-def anonymize_freetext_llm(text: str, level: int, sensitive_fields: List[str] = None) -> str:
+def anonymize_freetext_llm(
+    text: str, level: int, sensitive_fields: List[str] = None, *, chat: Optional[Chat] = None,
+) -> str:
     """
     Use LLM to anonymize free-form text at the specified level.
     Falls back to NER+regex-based anonymization if LLM fails.
@@ -412,7 +416,7 @@ def anonymize_freetext_llm(text: str, level: int, sensitive_fields: List[str] = 
     deterministic_fallback = anonymize_text(text, entities, level)
 
     try:
-        raw = llm_io.chat(ANONYMIZER_SYSTEM_PROMPT, user_prompt)
+        raw = (chat or llm_io.chat)(ANONYMIZER_SYSTEM_PROMPT, user_prompt)
         parsed = json.loads(raw)
         candidate = str(parsed.get("anonymized") or "").strip()
 
@@ -432,6 +436,8 @@ def anonymize_freetext_llm(text: str, level: int, sensitive_fields: List[str] = 
 
         return candidate
     except Exception:
+        if chat is not None:
+            raise  # Explicit backends must surface failed calls to the caller.
         # Fallback to NER+regex-based
         return deterministic_fallback
 
@@ -532,6 +538,7 @@ def guesser_check(
     anonymized_text: str,
     original_text: Optional[str] = None,
     context: Optional[str] = None,
+    *, chat: Optional[Chat] = None,
 ) -> Dict[str, Any]:
     """
     Ask the LLM guesser to try to reconstruct redacted information.
@@ -552,7 +559,7 @@ def guesser_check(
     )
 
     try:
-        raw = llm_io.chat(GUESSER_SYSTEM_PROMPT, user_prompt)
+        raw = (chat or llm_io.chat)(GUESSER_SYSTEM_PROMPT, user_prompt)
         parsed = json.loads(raw)
         guesses = parsed.get("guesses", [])
 
@@ -578,6 +585,8 @@ def guesser_check(
             "can_identify": max_conf >= GUESSER_CONFIDENCE_THRESHOLD,
         }
     except Exception as e:
+        if chat is not None:
+            raise  # A failed live audit is not evidence of privacy.
         # If guesser fails, assume anonymization is sufficient
         return {"guesses": [], "max_confidence": 0.0, "can_identify": False, "error": str(e)}
 
@@ -595,6 +604,7 @@ def adaptive_anonymize(
     max_rounds: int = 5,
     max_level: Optional[int] = None,
     initial_level: Optional[int] = None,
+    *, chat: Optional[Chat] = None,
 ) -> Dict[str, Any]:
     """
     Adaptively anonymize text using multi-level strategy + adversarial guesser.
@@ -606,6 +616,8 @@ def adaptive_anonymize(
         sensitive_fields: List of detected sensitive field types
         use_llm: Whether to use LLM for anonymization and guessing
         max_rounds: Maximum adversarial rounds before giving up
+        chat: Optional strict chat backend. Propagates errors and exposes each
+            candidate in the round trace. The default benchmark keeps its fallback.
 
     Returns:
         {
@@ -624,12 +636,13 @@ def adaptive_anonymize(
     initial_level = min(initial_level, eff_max_level)
     current_level = initial_level
     guesser_results = []
+    chat_kwargs = {"chat": chat} if chat is not None else {}
 
     for round_num in range(max_rounds):
         # Step 1: Anonymize at current level
         # Levels 4 (minimal-edit) and 5 (semantic rewrite) always require LLM
         if use_llm or current_level >= 4:
-            anonymized = anonymize_freetext_llm(text, current_level, sensitive_fields)
+            anonymized = anonymize_freetext_llm(text, current_level, sensitive_fields, **chat_kwargs)
         else:
             entities = extract_entities(text, use_ner=True)
             anonymized = anonymize_text(text, entities, current_level)
@@ -646,7 +659,9 @@ def adaptive_anonymize(
 
         # Step 3: Adversarial guesser check (with verification against original)
         if use_llm:
-            gresult = guesser_check(anonymized, original_text=text, context=context)
+            gresult = guesser_check(anonymized, original_text=text, context=context, **chat_kwargs)
+            if chat is not None:
+                gresult["anonymized"] = anonymized
             gresult["round"] = round_num + 1
             gresult["level"] = current_level
             guesser_results.append(gresult)

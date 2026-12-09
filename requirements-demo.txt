@@ -1,0 +1,2 @@
+spacy==3.8.18
+SQLAlchemy>=2.0,<3

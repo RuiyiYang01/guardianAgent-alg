@@ -2,11 +2,9 @@
 from __future__ import annotations
 import os
 import logging
-import torch
 from typing import Dict, Any, List, Tuple, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from .feedback import record_rl_experience
 from ..infra.cache import get_cache, cached_decision, cache_decision
 
 logger = logging.getLogger(__name__)
@@ -18,9 +16,6 @@ from ..rag.prompt_templates import SYSTEM_PROMPT, render_user_prompt
 from ..rag import llm_io
 from ..rag.parse import safe_parse_decision
 
-from ..models.vectorizer import SimpleFeatureEncoder, SentenceFeatureEncoder
-from ..models.edl_layers import EvidentialGuardianNet
-
 from .preprocessor import triage_event
 
 FAST_MODEL_PATH = os.getenv("SYS1_CHECKPOINT", "checkpoints/sys1_opp_pretrained.pth")
@@ -28,7 +23,7 @@ USE_SENTENCE_ENCODER = os.getenv("SYS1_SENTENCE_ENCODER", "").lower() in ("1", "
 UNCERTAINTY_THRESHOLD = 0.25
 _FAST_SYSTEM_LOADED = False
 _ENCODER = None
-_MODEL: Optional[EvidentialGuardianNet] = None
+_MODEL = None
 
 # ==========================================
 # AMRSF v2 Configuration (Research-Grounded)
@@ -134,6 +129,10 @@ def load_fast_system():
         return _ENCODER, _MODEL
 
     try:
+        import torch
+        from ..models.vectorizer import SimpleFeatureEncoder, SentenceFeatureEncoder
+        from ..models.edl_layers import EvidentialGuardianNet
+
         print(f"[FastSystem] Loading model from {FAST_MODEL_PATH}...")
         if USE_SENTENCE_ENCODER:
             _ENCODER = SentenceFeatureEncoder()
@@ -433,8 +432,15 @@ def decide_for_event(
     event_id: int,
     top_k: int = 8,
     alpha: float = 0.6,
-    use_llm: bool = False
+    use_llm: bool = False,
+    *,
+    use_fast: bool = True,
+    use_cache: bool = True,
 ) -> Dict[str, Any]:
+    """Disable caching when comparing policy versions for the same event.
+
+    With both model paths disabled, use the existing rule prior.
+    """
     ev = ses.get(MonitorEvent, event_id)
     if not ev:
         raise ValueError(f"event {event_id} not found")
@@ -474,11 +480,12 @@ def decide_for_event(
             "evidence": [],
             "system_used": "consent_guardrail",
         }
-        cache_decision(raw_behavior, ev.domain, deny_result, prefs)
+        if use_cache:
+            cache_decision(raw_behavior, ev.domain, deny_result, prefs)
         return deny_result
 
     # Cache Lookup
-    cached = cached_decision(raw_behavior, ev.domain, prefs)
+    cached = cached_decision(raw_behavior, ev.domain, prefs) if use_cache else None
     if cached is not None:
         logger.debug(f"[Decider] Cache hit for event {event_id}")
         cached["_from_cache"] = True
@@ -519,6 +526,7 @@ def decide_for_event(
             "risk_score": r_final,
             "rationale": f"No policy found. S={severity:.2f}, T={transparency:.2f}",
             "evidence": [],
+            "risk_factors": {"likelihood": 1.0, "severity": severity, "transparency": transparency},
             "system_used": "no_policy"
         }
 
@@ -535,16 +543,17 @@ def decide_for_event(
 
     # 3. Fast System Decision
     sys1_stats = {}
-    if top_policy:
+    if top_policy and use_fast:
         fast_result, stats = try_fast_decision(behavior, top_policy, severity, transparency)
         sys1_stats = stats
         if fast_result:
             fast_result["evidence"] = [top_policy]
-            cache_decision(raw_behavior, ev.domain, fast_result, prefs)
+            if use_cache:
+                cache_decision(raw_behavior, ev.domain, fast_result, prefs)
             return fast_result
 
     # 4. Slow System Decision (LLM/Rule)
-    print("[Decider] Entering Slow System...")
+    logger.debug("[Decider] Entering Slow System...")
 
     if not use_llm:
         # Fallback uses neutral prior L=0.5
@@ -555,9 +564,11 @@ def decide_for_event(
             "risk_score": r_final,
             "rationale": f"Rule fallback. S={severity:.2f}, T={transparency:.2f}",
             "evidence": evidence,
+            "risk_factors": {"likelihood": L, "severity": severity, "transparency": transparency},
             "system_used": "rule_fallback"
         }
-        cache_decision(raw_behavior, ev.domain, rule_result, prefs)
+        if use_cache:
+            cache_decision(raw_behavior, ev.domain, rule_result, prefs)
         return rule_result
 
     action_view = {
@@ -582,6 +593,8 @@ def decide_for_event(
 
     # 5. Feedback Loop
     if top_policy:
+        from .feedback import record_rl_experience
+
         record_rl_experience(
             behavior=behavior,
             policy=top_policy,
