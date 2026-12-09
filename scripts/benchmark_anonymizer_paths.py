@@ -767,9 +767,10 @@ def run_config(name: str, fn, samples: List[AnonymizationSample],
             "latency_ms": dt_ms,
             "error": err,
         })
+        guesser_display = f"{gconf:.2f}" if run_guesser_eval else "N/A"
         marker = " UPGRADED" if res.get("upgraded") else ""
         print(f"  [{dt_ms:7.1f}ms] L{res.get('level',0)}{marker} "
-              f"util={utility:.2f} priv={privacy:.2f} gconf={gconf:.2f} "
+              f"util={utility:.2f} priv={privacy:.2f} gconf={guesser_display} "
               f"| {anon[:80]}")
 
     return {
@@ -777,6 +778,7 @@ def run_config(name: str, fn, samples: List[AnonymizationSample],
         "n": len(samples),
         "avg_utility": statistics.mean(utilities) if utilities else 0.0,
         "avg_privacy": statistics.mean(privacies) if privacies else 0.0,
+        "guesser_eval_enabled": run_guesser_eval,
         "avg_guesser_conf": statistics.mean(guesser_confs) if guesser_confs else 0.0,
         "avg_level": statistics.mean(levels) if levels else 0.0,
         "latency_mean_ms": statistics.mean(latencies) if latencies else 0.0,
@@ -791,11 +793,12 @@ def format_table(results: List[Dict[str, Any]]) -> str:
     lines.append("| Config | Privacy ↑ | Utility ↑ | Guesser ↓ | Avg Level | Mean (ms) | p50 (ms) | p95 (ms) |")
     lines.append("|---|---|---|---|---|---|---|---|")
     for r in results:
+        guesser_display = f"{r['avg_guesser_conf']:.3f}" if r.get("guesser_eval_enabled", True) else "N/A"
         lines.append(
             f"| {r['name']} "
             f"| {r['avg_privacy']:.3f} "
             f"| {r['avg_utility']:.3f} "
-            f"| {r['avg_guesser_conf']:.3f} "
+            f"| {guesser_display} "
             f"| {r['avg_level']:.2f} "
             f"| {r['latency_mean_ms']:.1f} "
             f"| {r['latency_p50_ms']:.1f} "
